@@ -1,0 +1,60 @@
+{
+  "n_baskets": 16431,
+  "n_distinct_items": 2811,
+  "n_items_in_rules": 134,
+  "min_support": 0.015,
+  "min_confidence": 0.4,
+  "min_lift": 1.0,
+  "n_frequent_itemsets": 943,
+  "n_rules": 496,
+  "sweep": [
+    {
+      "min_support": 0.03,
+      "fpgrowth_time_s": 0.7471,
+      "apriori_time_s": 0.3354,
+      "itemsets": 181,
+      "apriori_itemsets": 181,
+      "rules_lift_gt_1": 42
+    },
+    {
+      "min_support": 0.02,
+      "fpgrowth_time_s": 1.632,
+      "apriori_time_s": 0.6146,
+      "itemsets": 483,
+      "apriori_itemsets": 483,
+      "rules_lift_gt_1": 166
+    },
+    {
+      "min_support": 0.015,
+      "fpgrowth_time_s": 2.6964,
+      "apriori_time_s": 1.1626,
+      "itemsets": 943,
+      "apriori_itemsets": 943,
+      "rules_lift_gt_1": 496
+    },
+    {
+      "min_support": 0.01,
+      "fpgrowth_time_s": 4.4944,
+      "apriori_time_s": 2.8465,
+      "itemsets": 2659,
+      "apriori_itemsets": 2659,
+      "rules_lift_gt_1": 2462
+    },
+    {
+      "min_support": 0.008,
+      "fpgrowth_time_s": 6.0548,
+      "apriori_time_s": 4.8347,
+      "itemsets": 5267,
+      "apriori_itemsets": 5267,
+      "rules_lift_gt_1": 6504
+    },
+    {
+      "min_support": 0.006,
+      "fpgrowth_time_s": 9.8627,
+      "apriori_time_s": 9.559,
+      "itemsets": 14129,
+      "apriori_itemsets": 14129,
+      "rules_lift_gt_1": 26097
+    }
+  ]
+}

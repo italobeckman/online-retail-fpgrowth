@@ -1,0 +1,14 @@
+.venv/
+data/
+notebooks/
+relatorio/
+tests/
+.git/
+.gitignore
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ipynb_checkpoints/
+MD_AULA15_ATIVIDADE.pdf
+README.md

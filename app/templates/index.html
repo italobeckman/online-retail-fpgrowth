@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Online Retail · FP-Growth</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-title">Online Retail</span>
+        <span class="brand-sep">/</span>
+        <span class="brand-sub">FP-Growth · Grupo 2</span>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Modos de visualização">
+        <button class="tab-btn active" data-tab="recommender" role="tab" aria-selected="true">
+          Recomendador
+        </button>
+        <button class="tab-btn" data-tab="dashboard" role="tab" aria-selected="false">
+          Dashboard de Regras
+        </button>
+      </nav>
+
+      <div class="header-meta" id="headerBadges">
+        <span>Carregando…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- ABA 1: RECOMENDADOR -->
+    <section id="tab-recommender" class="tab-panel active">
+      <div class="workspace-grid">
+        <!-- Coluna esquerda: Carrinho -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Carrinho</h2>
+              <p class="muted">Adicione produtos para inferência de associação.</p>
+            </div>
+            <button id="clearCartBtn" type="button" class="btn-ghost">Limpar</button>
+          </div>
+
+          <div class="autocomplete-wrap">
+            <div class="input-row">
+              <input
+                type="text"
+                id="itemInput"
+                placeholder="Buscar produto no catálogo…"
+                autocomplete="off"
+                aria-label="Buscar produto"
+              />
+              <button id="addItemBtn" class="btn btn-secondary" type="button">Adicionar</button>
+            </div>
+            <ul id="autocompleteList" class="autocomplete-list hidden"></ul>
+          </div>
+
+          <div class="presets">
+            <span class="micro-label">Cenários</span>
+            <div class="preset-buttons">
+              <button type="button" class="chip" data-preset='["GREEN REGENCY TEACUP AND SAUCER"]'>
+                Chá Regency
+              </button>
+              <button type="button" class="chip" data-preset='["JUMBO BAG RED RETROSPOT", "LUNCH BAG RED RETROSPOT"]'>
+                Sacolas &amp; Lancheiras
+              </button>
+              <button type="button" class="chip" data-preset='["WOODEN STAR CHRISTMAS SCANDINAVIAN"]'>
+                Natal Escandinavo
+              </button>
+              <button type="button" class="chip" data-preset='["CAKE STAND LACE WHITE 2 TIER"]'>
+                Fallback
+              </button>
+            </div>
+          </div>
+
+          <div class="cart-box">
+            <div class="cart-meta">
+              <span class="micro-label">Itens selecionados (<span id="cartCount">0</span>)</span>
+            </div>
+            <div id="cartItems" class="cart-pills">
+              <span class="muted">Nenhum item no carrinho.</span>
+            </div>
+          </div>
+
+          <div class="panel-foot">
+            <label class="inline-field">
+              <span>Limite</span>
+              <select id="topNSelect">
+                <option value="3">3 itens</option>
+                <option value="5" selected>5 itens</option>
+                <option value="8">8 itens</option>
+                <option value="10">10 itens</option>
+              </select>
+            </label>
+            <button id="recommendBtn" type="button" class="btn btn-primary">
+              Recomendar
+            </button>
+          </div>
+        </section>
+
+        <!-- Coluna direita: Recomendações -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Recomendações</h2>
+              <p id="recSubtitle" class="muted">
+                Ranqueadas pelo maior score (confiança × lift).
+              </p>
+            </div>
+            <span id="recStatusBadge" class="status-pill hidden"></span>
+          </div>
+
+          <div id="recommendationsList" class="rec-list"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ABA 2: DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel">
+      <div class="kpi-strip" id="kpiGrid">
+        <div class="kpi-cell">
+          <span class="micro-label">Regras Mineradas</span>
+          <strong id="kpiRules" class="kpi-val">-</strong>
+        </div>
+        <div class="kpi-cell">
+          <span class="micro-label">Cestas (Reino Unido)</span>
+          <strong id="kpiBaskets" class="kpi-val">-</strong>
+        </div>
+        <div class="kpi-cell">
+          <span class="micro-label">Suporte Mínimo</span>
+          <strong id="kpiMinSup" class="kpi-val">-</strong>
+        </div>
+        <div class="kpi-cell">
+          <span class="micro-label">Confiança Mínima</span>
+          <strong id="kpiMinConf" class="kpi-val">-</strong>
+        </div>
+      </div>
+
+      <section class="panel filter-panel">
+        <div class="filters-grid">
+          <div>
+            <label class="micro-label" for="filterItem">Filtrar produto</label>
+            <input type="text" id="filterItem" placeholder="Ex.: TEACUP, JUMBO, CHRISTMAS" />
+          </div>
+          <div>
+            <label class="micro-label" for="filterLift">
+              Lift mínimo · <span id="filterLiftVal" class="mono">1.0</span>
+            </label>
+            <input type="range" id="filterLift" min="1" max="30" step="0.5" value="1" />
+          </div>
+          <div>
+            <label class="micro-label" for="filterConf">
+              Confiança mínima · <span id="filterConfVal" class="mono">40%</span>
+            </label>
+            <input type="range" id="filterConf" min="0.4" max="0.95" step="0.05" value="0.4" />
+          </div>
+          <div>
+            <label class="micro-label" for="filterSort">Ordenação</label>
+            <select id="filterSort">
+              <option value="lift" selected>Lift</option>
+              <option value="confidence">Confiança</option>
+              <option value="support">Suporte</option>
+              <option value="score">Score (Conf × Lift)</option>
+            </select>
+          </div>
+          <div>
+            <label class="micro-label" for="filterLimit">Exibir</label>
+            <select id="filterLimit">
+              <option value="50">50</option>
+              <option value="150">150</option>
+              <option value="300" selected>300</option>
+              <option value="500">500</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <div class="workspace-grid">
+        <section class="panel">
+          <div class="panel-head compact">
+            <h3>Suporte × Confiança</h3>
+            <span class="muted small">Cor por faixa de Lift</span>
+          </div>
+          <div class="chart-box">
+            <canvas id="scatterChart"></canvas>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head compact">
+            <h3>Top 10 por Lift</h3>
+            <span class="muted small">Filtro ativo</span>
+          </div>
+          <div class="chart-box">
+            <canvas id="topLiftChart"></canvas>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel table-panel">
+        <div class="panel-head compact">
+          <h3>Regras de Associação</h3>
+          <span id="tableCount" class="muted small mono">0 regras</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Antecedente</th>
+                <th>Consequente</th>
+                <th class="num">Suporte</th>
+                <th class="num">Confiança</th>
+                <th class="num">Lift</th>
+                <th class="num">Leverage</th>
+                <th class="num">Conviction</th>
+              </tr>
+            </thead>
+            <tbody id="rulesTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,300 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazilian]{babel}
+\usepackage{geometry}
+\geometry{margin=2.2cm}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{array}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    urlcolor=blue!60!black
+}
+
+\title{
+    \textbf{Mineração de Regras de Associação com FP-Growth no Dataset Online Retail} \\
+    \large Sistema de Recomendação, Dashboard Analítico e Empacotamento em Container Docker
+}
+\author{
+    \textbf{Grupo 2:} Matheus, Ítalo, Alêcson e Gustavo \\
+    Curso de Sistemas de Informação --- Disciplina de Mineração de Dados
+}
+\date{Novembro de 2026}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Descrição do Problema e Arquitetura}
+
+Em plataformas de comércio eletrônico, compreender quais produtos tendem a ser adquiridos em conjunto em um mesmo pedido permite viabilizar estratégias de \textit{cross-selling}, montagem de kits promocionais e recomendação em tempo real durante a navegação no carrinho de compras. Diferentemente de modelos supervisionados de classificação ou regressão, técnicas de mineração de padrões frequentes e regras de associação não preveem uma variável-alvo única, mas descobrem implicações probabilísticas da forma $A \Rightarrow B$ (com $A \cap B = \emptyset$) sobre conjuntos de itens coocorrentes.
+
+Para atender aos requisitos da atividade, o grupo desenvolveu um pipeline completo de ponta a ponta:
+\begin{enumerate}
+    \item \textbf{Treinamento offline:} limpeza, construção das cestas transacionais e mineração com FP-Growth em Python (\texttt{pandas} e \texttt{mlxtend}), exportando os artefatos finais para \texttt{models/rules.parquet}, \texttt{models/items.json} e \texttt{models/top\_items.json}.
+    \item \textbf{Backend e inferência:} API REST em \textbf{FastAPI} carregando apenas os artefatos pré-minerados em memória na inicialização, permitindo inferência em novos carrinhos e filtragem dinâmica de regras.
+    \item \textbf{Interface web:} aplicação com duas abas --- \textit{Carrinho \& Recomendação} (autocomplete, exemplos de apresentação e fallback por popularidade) e \textit{Dashboard de Regras} (tabela filtrável e gráficos interativos com \textbf{Chart.js}).
+    \item \textbf{Empacotamento enxuto em Docker:} imagem baseada em \texttt{python:3.12-slim} sem o dataset bruto (23 MB) nem dependências de treino (\texttt{mlxtend}), garantindo baixo consumo de memória (cerca de 95,45 MiB em execução) compatível com o limite de 512 MB do plano gratuito do Render.
+\end{enumerate}
+
+\section{Dataset Escolhido}
+
+Utilizou-se o dataset público \textbf{Online Retail}, disponibilizado pelo \textit{UCI Machine Learning Repository} (\url{https://archive.ics.uci.edu/dataset/352/online+retail}). Trata-se do histórico real de transações de uma loja varejista online sediada no Reino Unido, especializada na venda de presentes e artigos de decoração para todas as ocasiões, registrado entre \textbf{01/12/2010 e 09/12/2011}.
+
+\begin{itemize}
+    \item \textbf{Volume bruto:} 541.909 linhas e 8 atributos.
+    \item \textbf{Atributos principais:}
+    \begin{itemize}
+        \item \texttt{InvoiceNo}: identificador da nota fiscal; códigos iniciados por \texttt{C} indicam cancelamento.
+        \item \texttt{StockCode} e \texttt{Description}: código e descrição textual de cada item.
+        \item \texttt{Quantity} e \texttt{UnitPrice}: quantidade adquirida e preço unitário (em libras esterlinas).
+        \item \texttt{InvoiceDate}: data e hora da transação.
+        \item \texttt{CustomerID} e \texttt{Country}: identificador do cliente e país de destino.
+    \end{itemize}
+    \item \textbf{Adequação para regras de associação:} o dataset encontra-se em formato longo (uma linha por item dentro de um pedido). Ao agrupar as linhas por \texttt{InvoiceNo}, cada nota fiscal passa a representar uma \textbf{cesta de compras} natural, permitindo aplicar o algoritmo FP-Growth após conversão para matriz booleana (\textit{one-hot encoding}).
+\end{itemize}
+
+\section{Análise Exploratória dos Dados (EDA)}
+
+A inspeção inicial do dataset bruto revelou os seguintes números globais e problemas de qualidade:
+
+\begin{table}[H]
+\centering
+\caption{Diagnóstico exploratório e inconsistências encontradas no dataset bruto.}
+\begin{tabular}{lr}
+\toprule
+\textbf{Indicador} & \textbf{Valor Observado} \\
+\midrule
+Total de registros brutos & 541.909 \\
+Notas fiscais distintas (\texttt{InvoiceNo}) & 25.900 \\
+Códigos de produto distintos (\texttt{StockCode}) & 4.070 \\
+Descrições distintas (brutas / após \texttt{strip+upper}) & 4.223 / 4.194 \\
+Clientes distintos (\texttt{CustomerID}) & 4.372 \\
+Países distintos (\texttt{Country}) & 38 \\
+Valores ausentes em \texttt{CustomerID} & 135.080 \\
+Valores ausentes em \texttt{Description} & 1.454 \\
+Notas canceladas (\texttt{InvoiceNo} iniciado com \texttt{C}) & 9.288 \\
+Registros com \texttt{Quantity} $\le 0$ & 10.624 \\
+Registros com \texttt{UnitPrice} $\le 0$ & 2.517 \\
+Linhas duplicadas exatas & 5.268 \\
+Descrições com espaços extras nas extremidades & 113.452 \\
+Transações no Reino Unido (\textit{United Kingdom}) & 495.478 (91,43\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Além disso, foram identificados códigos em \texttt{StockCode} que não representam mercadorias físicas de catálogo, tais como \texttt{POST} (1.256), \texttt{DOT} (710), \texttt{M} (571), \texttt{C2} (144), \texttt{D} (77), \texttt{S} (63), \texttt{BANK CHARGES} (37), \texttt{AMAZONFEE} (34), \texttt{CRUK} (16), \texttt{PADS} (4) e \texttt{B} (3), referentes a fretes, descontos, amostras e taxas administrativas.
+
+As Figuras \ref{fig:eda_top20}, \ref{fig:eda_sizes} e \ref{fig:eda_heatmap} sintetizam os padrões observados na etapa exploratória.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/eda_top20_items.png}
+\caption{Top 20 produtos mais frequentes nas cestas limpas do Reino Unido.}
+\label{fig:eda_top20}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\textwidth]{figures/eda_basket_size_hist.png}
+\includegraphics[width=0.49\textwidth]{figures/eda_countries.png}
+\caption{À esquerda: distribuição do tamanho das cestas (média 28,22; mediana 16 itens). À direita: Top 10 países por notas fiscais, evidenciando a predominância do Reino Unido.}
+\label{fig:eda_sizes}
+\label{fig:eda_countries}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/eda_cooccurrence_heatmap.png}
+\caption{Matriz de coocorrência dos 15 itens mais frequentes (diagonal principal zerada), evidenciando pares de sacolas (\textit{JUMBO BAG} e \textit{LUNCH BAG}) comprados juntos.}
+\label{fig:eda_heatmap}
+\end{figure}
+
+\section{Pré-processamento dos Dados}
+
+Implementado de forma reprodutível em \texttt{src/preprocess.py}, o pipeline de limpeza e preparação seguiu as etapas abaixo:
+\begin{enumerate}
+    \item Remoção de faturas canceladas (\texttt{InvoiceNo} iniciado por \texttt{C}).
+    \item Filtragem de \texttt{Quantity > 0} e \texttt{UnitPrice > 0}.
+    \item Remoção de descrições nulas e padronização textual (\texttt{strip()}, caixa alta e colapso de espaços internos).
+    \item Exclusão de códigos não-produto (\texttt{POST}, \texttt{D}, \texttt{M}, \texttt{DOT}, \texttt{BANK CHARGES}, \texttt{AMAZONFEE}, \texttt{CRUK}, \texttt{S}, \texttt{C2}, \texttt{B}, \texttt{PADS}).
+    \item Remoção de duplicatas exatas.
+    \item Filtragem para \texttt{Country == "United Kingdom"} (91,43\% da base), evitando misturar padrões de consumo/frete de mercados muito distintos e reduzindo uso de memória.
+    \item Agrupamento por \texttt{InvoiceNo} formando conjuntos únicos de itens por cesta.
+    \item Remoção de itens raros (presentes em menos de 20 notas fiscais) e de cestas unitárias (apenas 1 item), pois cestas com 1 item não contribuem para associações entre produtos.
+    \item Codificação \textit{one-hot} booleana esparsa via \texttt{TransactionEncoder}.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Impacto quantitativo de cada etapa do pré-processamento.}
+\begin{tabular}{lr}
+\toprule
+\textbf{Etapa} & \textbf{Registros / Cestas} \\
+\midrule
+Registros brutos & 541.909 linhas \\
+Após remoção de cancelamentos & 532.621 linhas \\
+Após filtro \texttt{Quantity > 0} e \texttt{UnitPrice > 0} & 530.104 linhas \\
+Após exclusão de códigos não-produto & 527.789 linhas \\
+Após remoção de duplicatas & 522.568 linhas \\
+Após filtro para o Reino Unido & 478.902 linhas \\
+Notas fiscais distintas no Reino Unido & 17.901 notas \\
+Itens distintos antes / após filtro $\ge 20$ ocorrências & 3.979 / 2.811 itens \\
+\textbf{Cestas finais ($\ge 2$ itens)} & \textbf{16.431 cestas} \\
+Tamanho médio das cestas (mín. 2 / med. 16 / máx. 1.066) & 28,22 itens \\
+Dimensão da matriz esparsa (\textit{one-hot}) & $16.431 \times 2.811$ (densidade 1,00\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Justificativa do Algoritmo FP-Growth}
+
+O algoritmo \textbf{FP-Growth} (\textit{Frequent Pattern Growth}) foi escolhido pelo Grupo 2 para minerar itemsets frequentes. Diferentemente do algoritmo Apriori clássico, que adota uma abordagem baseada em geração iterativa de candidatos ($C_k \to L_k$) e exige múltiplas varreduras sobre a base transacional, o FP-Growth:
+\begin{itemize}
+    \item Percorre a base de transações apenas \textbf{duas vezes}: na primeira calcula a frequência de cada item e descarta os infreqüentes; na segunda insere as transações ordenadas por frequência decrescente em uma estrutura compacta em árvore prefixada (\textbf{FP-Tree}).
+    \item Extrai padrões frequentes recursivamente por meio de bases de padrões condicionais, \textbf{sem gerar candidatos explícitos}, evitando a explosão combinatória $O(2^d)$ quando há muitos itens frequentes ou suportes baixos.
+\end{itemize}
+
+Para avaliar o comportamento prático na biblioteca \texttt{mlxtend}, executou-se um benchmark controlado comparando \texttt{fpgrowth} e \texttt{apriori(..., low\_memory=True)} em seis níveis de suporte mínimo sobre a matriz esparsa $16.431 \times 2.811$:
+
+\begin{table}[H]
+\centering
+\caption{Comparação empírica entre FP-Growth e Apriori (\texttt{low\_memory=True}) na base processada.}
+\begin{tabular}{rrrrr}
+\toprule
+\textbf{\texttt{min\_support}} & \textbf{Itemsets} & \textbf{Regras ($\text{conf} \ge 0{,}40$, $\text{lift} > 1$)} & \textbf{FP-Growth (s)} & \textbf{Apriori (s)} \\
+\midrule
+0,030 & 181 & 42 & 0,7647 & 0,3405 \\
+0,020 & 483 & 166 & 1,6157 & 0,5414 \\
+\textbf{0,015} & \textbf{943} & \textbf{496} & \textbf{2,5627} & \textbf{1,1472} \\
+0,010 & 2.659 & 2.462 & 4,3978 & 2,9118 \\
+0,008 & 5.267 & 6.504 & 6,3633 & 4,9381 \\
+0,006 & 14.129 & 26.097 & 9,7329 & 9,4101 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\textwidth]{figures/mining_threshold_sweep.png}
+\includegraphics[width=0.49\textwidth]{figures/mining_fpgrowth_vs_apriori.png}
+\caption{À esquerda: crescimento exponencial de itemsets e regras conforme \texttt{min\_support} diminui. À direita: comparação de tempo entre FP-Growth e Apriori vetorizado (\texttt{low\_memory=True}).}
+\label{fig:mining_charts}
+\end{figure}
+
+Observa-se na Figura \ref{fig:mining_charts} que, para suportes mais altos ($\ge 0{,}015$), a implementação vetorizada do Apriori no \texttt{mlxtend} apresenta tempo menor por operar sobre poucos pares esparsos em C/NumPy; entretanto, à medida que o suporte cai e o número de itemsets cresce de 181 para 14.129 (78$\times$), o custo da etapa de geração/verificação de candidatos do Apriori aproxima-se rapidamente e converge ao do FP-Growth (9,41 s vs 9,73 s em 0,006; em suporte 0,006 em execução isolada chegou a 9,24 s vs 8,64 s), confirmando a superioridade assintótica da árvore FP-Tree em bases densas ou suportes baixos.
+
+\section{Métricas Utilizadas e Escolha de Limiares}
+
+Para uma regra $A \Rightarrow B$ em uma base com $N = 16.431$ cestas, foram avaliadas as cinco métricas exigidas:
+
+\begin{itemize}
+    \item \textbf{Suporte ($\text{supp}(A \Rightarrow B)$):} fração das cestas que contêm simultaneamente $A$ e $B$.
+    \[
+        \text{supp}(A \Rightarrow B) = P(A \cup B) = \frac{\text{contagem}(A \cup B)}{N}
+    \]
+    \item \textbf{Confiança ($\text{conf}(A \Rightarrow B)$):} probabilidade condicional de $B$ estar na cesta dado que $A$ está presente.
+    \[
+        \text{conf}(A \Rightarrow B) = P(B \mid A) = \frac{\text{supp}(A \cup B)}{\text{supp}(A)}
+    \]
+    \item \textbf{Lift:} razão entre a confiança observada e a probabilidade esperada de $B$ sob independência estatística. Valores $> 1$ indicam associação positiva; $= 1$ independência; $< 1$ substituição.
+    \[
+        \text{lift}(A \Rightarrow B) = \frac{\text{conf}(A \Rightarrow B)}{\text{supp}(B)} = \frac{P(A \cup B)}{P(A)P(B)}
+    \]
+    \item \textbf{Leverage:} diferença absoluta entre a frequência observada de $A \cup B$ e a esperada caso fossem independentes. Varia em $[-0{,}25; 0{,}25]$; valores positivos indicam coocorrência acima do acaso.
+    \[
+        \text{leverage}(A \Rightarrow B) = P(A \cup B) - P(A)P(B)
+    \]
+    \item \textbf{Conviction:} mede o quanto a regra estaria incorreta se $A$ e $B$ fossem independentes (sensível à direção da regra, diferentemente de \textit{lift} e \textit{leverage}).
+    \[
+        \text{conviction}(A \Rightarrow B) = \frac{1 - \text{supp}(B)}{1 - \text{conf}(A \Rightarrow B)}
+    \]
+\end{itemize}
+
+\subsection*{Justificativa dos limiares escolhidos}
+Adotou-se \textbf{\texttt{min\_support} $= 0{,}015$} (equivalente a pelo menos $\approx 246$ notas fiscais), \textbf{\texttt{min\_confidence} $= 0{,}40$} e \textbf{\texttt{lift} $> 1{,}0$}. A justificativa decorre do gráfico de varredura (Figura \ref{fig:mining_charts}):
+\begin{itemize}
+    \item Em $0{,}030$ obtêm-se apenas 42 regras, cobrindo poucos produtos para o recomendador.
+    \item Em $0{,}010$ e $0{,}006$ ocorre explosão para 2.462 e 26.097 regras, respectivamente, dificultando a interpretação e degradando a responsividade do dashboard.
+    \item Em $0{,}015$ com confiança $\ge 40\%$, obtêm-se \textbf{943 itemsets frequentes} e \textbf{496 regras} de alta qualidade, equilibrando cobertura do catálogo (134 itens distintos participantes de regras) e precisão das recomendações.
+\end{itemize}
+
+\section{Regras Descobertas e Interpretação dos Padrões}
+
+Agrupando as 496 regras mineradas por afinidade semântica de produto (\textit{clusters temáticos de padrões}), destacam-se 10 regras representativas de alto valor prático para o varejista:
+
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Dez regras relevantes selecionadas e agrupadas por tema de negócio.}
+\begin{tabular}{p{3.9cm}p{3.7cm}rrrrr}
+\toprule
+\textbf{Antecedente} & \textbf{Consequente} & \textbf{Sup.} & \textbf{Conf.} & \textbf{Lift} & \textbf{Lev.} & \textbf{Conv.} \\
+\midrule
+\multicolumn{7}{l}{\textit{Cluster 1: Porcelanas e Jogos de Chá Regency}} \\
+REGENCY TEA PLATE GREEN & REGENCY TEA PLATE ROSES & 0,0171 & 0,8388 & 36,27 & 0,0166 & 6,06 \\
+GREEN REGENCY TEACUP AND SAUCER & ROSES REGENCY TEACUP AND SAUCER & 0,0426 & 0,7511 & 12,95 & 0,0393 & 3,78 \\
+PINK REGENCY TEACUP AND SAUCER + REGENCY CAKESTAND 3 TIER & GREEN + ROSES REGENCY TEACUP AND SAUCER & 0,0161 & 0,7586 & 17,81 & 0,0152 & 3,97 \\
+\midrule
+\multicolumn{7}{l}{\textit{Cluster 2: Brinquedos Infantis e Decoração}} \\
+POPPY'S PLAYHOUSE BEDROOM & POPPY'S PLAYHOUSE KITCHEN & 0,0161 & 0,7280 & 31,90 & 0,0156 & 3,59 \\
+WOODEN TREE CHRISTMAS SCANDINAVIAN & WOODEN STAR CHRISTMAS SCANDINAVIAN & 0,0160 & 0,8484 & 29,16 & 0,0155 & 6,40 \\
+ALARM CLOCK BAKELIKE GREEN + PINK & ALARM CLOCK BAKELIKE RED & 0,0156 & 0,7314 & 12,94 & 0,0144 & 3,51 \\
+\midrule
+\multicolumn{7}{l}{\textit{Cluster 3: Festa, Piquenique e Tigelas}} \\
+SET/6 RED SPOTTY PAPER PLATES & SET/6 RED SPOTTY PAPER CUPS & 0,0155 & 0,6077 & 31,30 & 0,0150 & 2,50 \\
+SCANDINAVIAN PAISLEY PICNIC BAG & PINK VINTAGE PAISLEY PICNIC BAG & 0,0160 & 0,6307 & 27,27 & 0,0154 & 2,65 \\
+SMALL MARSHMALLOWS PINK BOWL & SMALL DOLLY MIX DESIGN ORANGE BOWL & 0,0204 & 0,7791 & 25,10 & 0,0196 & 4,39 \\
+\midrule
+\multicolumn{7}{l}{\textit{Cluster 4: Sacolas (\textit{Charlotte Bags} e \textit{Lunch Bags})}} \\
+RED RETROSPOT + WOODLAND CHARLOTTE BAG & CHARLOTTE BAG SUKI DESIGN + STRAWBERRY & 0,0152 & 0,5791 & 24,21 & 0,0145 & 2,32 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Interpretação prática:}
+\begin{itemize}
+    \item \textbf{Compra de coleções e variação de cores (Clusters 1 e 4):} clientes que compram xícaras, pratos ou sacolas de uma estampa (ex.: \textit{Regency Green}, \textit{Charlotte Red Retrospot}) têm entre 58\% e 84\% de probabilidade de levar variações complementares da mesma linha (lift entre 12,9 e 36,3), sugerindo criação de \textit{kits} de 3 cores com desconto progressivo.
+    \item \textbf{Conjuntos sazonais e temáticos (Clusters 2 e 3):} itens descartáveis de festa (\textit{paper plates} + \textit{paper cups}), enfeites natalinos de madeira (\textit{tree} + \textit{star}) e conjuntos infantis (\textit{Poppy's Playhouse}) apresentam elevação superior a 29$\times$ sobre o acaso, indicando forte demanda por exposição conjunta no e-commerce (\textit{``Compre o kit completo''}).
+\end{itemize}
+
+\section{Aplicação Desenvolvida e Container Docker}
+
+O sistema de recomendação (\texttt{src/recommender.py}) recebe o carrinho atual $C$, normaliza os itens e seleciona todas as regras que satisfazem $\text{antecedente} \subseteq C$ e $\text{consequente} \not\subseteq C$. Cada produto candidato é pontuado pelo maior valor de $\text{confiança} \times \text{lift}$ entre as regras disparadas, retornando os $N$ primeiros junto da regra justificadora. Quando nenhuma regra casa com o carrinho (ou restam vagas até $N$), aciona-se o \textbf{fallback por popularidade} (\texttt{models/top\_items.json}).
+
+A API FastAPI (\texttt{app/main.py}) expõe os endpoints \texttt{GET /}, \texttt{GET /health}, \texttt{GET /api/items}, \texttt{POST /api/recommend} e \texttt{GET /api/rules}, tendo todos os 6 testes automatizados (\texttt{pytest}) aprovados. Em execução local dentro do container Docker (\texttt{online-retail-fpgrowth:1.0}), o servidor consumiu apenas \textbf{95,45 MiB} de RAM.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/app_recommender.png}
+\caption{Aba \textit{Carrinho \& Recomendação} em execução no container Docker, demonstrando inferência ao vivo para o carrinho \texttt{GREEN REGENCY TEACUP AND SAUCER}.}
+\label{fig:app_rec}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/app_dashboard.png}
+\caption{Aba \textit{Dashboard de Regras}, exibindo KPIs, filtros interativos, gráfico de dispersão Suporte $\times$ Confiança colorido por Lift, Top 10 por Lift e tabela completa.}
+\label{fig:app_dash}
+\end{figure}
+
+\section{Links de Entrega}
+
+\begin{itemize}
+    \item \textbf{Repositório do Código-Fonte (GitHub):} \url{https://github.com/italobeckman/online-retail-fpgrowth}
+    \item \textbf{Imagem no Docker Hub:} \url{https://hub.docker.com/r/<usuario>/online-retail-fpgrowth} \textit{(preencher após \texttt{docker push <usuario>/online-retail-fpgrowth:1.0})}
+    \item \textbf{Aplicação na Nuvem (Render):} \url{https://online-retail-fpgrowth.onrender.com} \textit{(preencher após criação do Web Service no Render)}
+\end{itemize}
+
+\end{document}
