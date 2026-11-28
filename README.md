@@ -4,6 +4,12 @@ Aplicação de mineração de regras de associação com **FP-Growth** sobre o d
 
 **Integrantes (Grupo 2):** Matheus, Ítalo, Alêcson e Gustavo.
 
+## Links de Entrega
+
+- **Aplicação na Nuvem (Render):** https://online-retail-fpgrowth-1-0.onrender.com/
+- **Docker Hub:** https://hub.docker.com/r/italobckk/online-retail-fpgrowth (`italobckk/online-retail-fpgrowth:1.0`)
+- **Repositório (GitHub):** https://github.com/italobeckman/online-retail-fpgrowth
+
 ---
 
 ## Estrutura do Projeto
