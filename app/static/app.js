@@ -58,22 +58,47 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
   });
 });
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchJsonWithRetry(url, options = {}, retries = 4) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(url, options);
+      if (!res.ok) {
+        if ((res.status >= 500 || res.status === 429) && attempt < retries) {
+          await sleep(1000 * (attempt + 1));
+          continue;
+        }
+        throw new Error(`HTTP ${res.status} em ${url}`);
+      }
+      return await res.json();
+    } catch (err) {
+      lastError = err;
+      if (attempt < retries) {
+        await sleep(1000 * (attempt + 1));
+      }
+    }
+  }
+  throw lastError;
+}
+
 async function bootstrap() {
   try {
-    const [healthRes, itemsRes] = await Promise.all([
-      fetch("/health"),
-      fetch("/api/items?limit=3000"),
-    ]);
-    const health = await healthRes.json();
-    const itemsData = await itemsRes.json();
-    catalogItems = itemsData.details || [];
-
+    const health = await fetchJsonWithRetry("/health");
     els.headerBadges.textContent =
       `${health.rules_loaded} regras · ${health.items_loaded.toLocaleString("pt-BR")} itens`;
 
     cart = ["GREEN REGENCY TEACUP AND SAUCER"];
     renderCart();
-    await fetchRecommendations();
+
+    const [, itemsData] = await Promise.all([
+      fetchRecommendations(),
+      fetchJsonWithRetry("/api/items?limit=3000"),
+    ]);
+    catalogItems = itemsData.details || [];
 
     if (
       window.location.hash === "#dashboard" ||
@@ -83,6 +108,7 @@ async function bootstrap() {
     }
   } catch (err) {
     console.error("Erro ao inicializar aplicação:", err);
+    els.headerBadges.textContent = "Falha ao conectar · recarregue";
   }
 }
 
@@ -226,13 +252,17 @@ els.topNSelect.addEventListener("change", fetchRecommendations);
 
 async function fetchRecommendations() {
   const topN = Number(els.topNSelect.value || 5);
-  const res = await fetch("/api/recommend", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items: cart, top_n: topN }),
-  });
-  const data = await res.json();
-  renderRecommendations(data);
+  try {
+    const data = await fetchJsonWithRetry("/api/recommend", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: cart, top_n: topN }),
+    });
+    renderRecommendations(data);
+  } catch (err) {
+    console.error("Erro ao gerar recomendações:", err);
+    els.recSubtitle.textContent = "Não foi possível obter recomendações do servidor. Tente novamente.";
+  }
 }
 
 function renderRecommendations(data) {
@@ -327,24 +357,28 @@ async function loadDashboardRules() {
     limit: els.filterLimit.value,
   });
 
-  const res = await fetch(`/api/rules?${params.toString()}`);
-  const data = await res.json();
+  try {
+    const data = await fetchJsonWithRetry(`/api/rules?${params.toString()}`);
 
-  document.getElementById("kpiRules").textContent = data.total_rules;
-  document.getElementById("kpiBaskets").textContent =
-    data.metrics_summary.n_baskets?.toLocaleString("pt-BR") ?? "-";
-  document.getElementById("kpiMinSup").textContent =
-    data.metrics_summary.min_support != null
-      ? fmtPct(data.metrics_summary.min_support)
-      : "-";
-  document.getElementById("kpiMinConf").textContent =
-    data.metrics_summary.min_confidence != null
-      ? fmtPct(data.metrics_summary.min_confidence)
-      : "-";
+    document.getElementById("kpiRules").textContent = data.total_rules;
+    document.getElementById("kpiBaskets").textContent =
+      data.metrics_summary.n_baskets?.toLocaleString("pt-BR") ?? "-";
+    document.getElementById("kpiMinSup").textContent =
+      data.metrics_summary.min_support != null
+        ? fmtPct(data.metrics_summary.min_support)
+        : "-";
+    document.getElementById("kpiMinConf").textContent =
+      data.metrics_summary.min_confidence != null
+        ? fmtPct(data.metrics_summary.min_confidence)
+        : "-";
 
-  els.tableCount.textContent = `${data.returned_count} regra(s)`;
-  renderRulesTable(data.rules);
-  renderCharts(data.rules);
+    els.tableCount.textContent = `${data.returned_count} regra(s)`;
+    renderRulesTable(data.rules);
+    renderCharts(data.rules);
+  } catch (err) {
+    console.error("Erro ao carregar regras do dashboard:", err);
+    els.tableCount.textContent = "Erro ao carregar regras";
+  }
 }
 
 function renderRulesTable(rules) {
@@ -377,6 +411,9 @@ function liftColor(lift) {
 }
 
 function renderCharts(rules) {
+  if (typeof Chart === "undefined") {
+    return;
+  }
   const scatterPoints = rules.map((r) => ({
     x: +(r.support * 100).toFixed(2),
     y: +(r.confidence * 100).toFixed(2),

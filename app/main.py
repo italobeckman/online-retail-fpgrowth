@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -18,6 +18,7 @@ BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
 METRICS_PATH = Path("models/mining_metrics.json")
+ASSET_VERSION = "3"
 
 
 class RecommendRequest(BaseModel):
@@ -68,13 +69,25 @@ def _get_recommender() -> RuleRecommender:
     return recommender
 
 
-@app.get("/", include_in_schema=False)
-def read_root() -> FileResponse:
-    """Serve a interface web com abas de Recomendação e Dashboard."""
-    return FileResponse(TEMPLATES_DIR / "index.html")
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+def read_root() -> HTMLResponse:
+    """Serve a interface web com contadores iniciais e cache-busting."""
+    recommender = _get_recommender()
+    html = (TEMPLATES_DIR / "index.html").read_text(encoding="utf-8")
+    initial_badge = (
+        f"{len(recommender.rules)} regras · "
+        f"{len(recommender.items):,} itens".replace(",", ".")
+    )
+    html = html.replace("__HEADER_META__", initial_badge).replace(
+        "__ASSET_VERSION__", ASSET_VERSION
+    )
+    return HTMLResponse(
+        content=html,
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health_check() -> dict[str, Any]:
     """Health check utilizado pelo Render e monitoramento local."""
     recommender = _get_recommender()

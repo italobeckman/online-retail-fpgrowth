@@ -13,6 +13,7 @@ def test_health_endpoint() -> None:
         assert body["status"] == "ok"
         assert body["rules_loaded"] == 496
         assert body["items_loaded"] == 2811
+        assert client.head("/health").status_code == 200
 
 
 def test_root_html() -> None:
@@ -21,6 +22,10 @@ def test_root_html() -> None:
         assert res.status_code == 200
         assert "Online Retail" in res.text
         assert "Dashboard de Regras" in res.text
+        assert "496 regras" in res.text
+        assert "__HEADER_META__" not in res.text
+        assert "__ASSET_VERSION__" not in res.text
+        assert client.head("/").status_code == 200
 
 
 def test_items_autocomplete() -> None:
