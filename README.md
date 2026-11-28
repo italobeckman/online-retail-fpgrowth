@@ -110,20 +110,20 @@ A imagem utiliza `python:3.12-slim` e instala apenas as dependências de produç
 
 ```bash
 # Build da imagem
-docker build -t <usuario_dockerhub>/online-retail-fpgrowth:1.0 .
+docker build -t italobckk/online-retail-fpgrowth:1.0 .
 
 # Teste local do container
-docker run -d --name fpgrowth-app -p 8000:8000 <usuario_dockerhub>/online-retail-fpgrowth:1.0
+docker run -d --name fpgrowth-app -p 8000:8000 italobckk/online-retail-fpgrowth:1.0
 curl http://localhost:8000/health
 
 # Publicação no Docker Hub
 docker login
-docker push <usuario_dockerhub>/online-retail-fpgrowth:1.0
+docker push italobckk/online-retail-fpgrowth:1.0
 ```
 
 ## Deploy no Render
 
 1. No painel do Render, crie um novo **Web Service** escolhendo **Deploy an existing image from a registry**.
-2. Informe a URL da imagem publicada no Docker Hub (`<usuario_dockerhub>/online-retail-fpgrowth:1.0`).
+2. Informe a URL da imagem publicada no Docker Hub (`italobckk/online-retail-fpgrowth:1.0`).
 3. O Render injeta automaticamente a variável de ambiente `$PORT`, já utilizada no `CMD` do `Dockerfile`.
 4. Configure o **Health Check Path** como `/health`.
